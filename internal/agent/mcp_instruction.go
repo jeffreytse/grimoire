@@ -189,10 +189,14 @@ func MCPServersFile(ag, scope, projectDir string) string {
 			return filepath.Join(projectDir, ".kimi-code", "mcp.json")
 		case "omp":
 			return filepath.Join(projectDir, ".omp", "mcp.json")
+		case "claude":
+			return filepath.Join(projectDir, ".mcp.json")
 		}
 		return ""
 	}
 	switch ag {
+	case "claude":
+		return filepath.Join(home, ".claude.json")
 	case "pi":
 		return filepath.Join(piAgentDir(home), "mcp.json")
 	case "kimi":

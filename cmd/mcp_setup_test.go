@@ -135,14 +135,42 @@ func TestMCPInstall_ProjectScope(t *testing.T) {
 	}
 }
 
+// Without the claude CLI (desktop app or IDE extension only), the server is
+// written to ~/.claude.json directly and the rest of the setup still runs.
 func TestMCPInstall_NoClaudeCLI(t *testing.T) {
-	setupMCPSetupEnv(t, false)
-	if err := runMCPInstall(nil, nil); err == nil || !strings.Contains(err.Error(), "setup incomplete for: claude") {
-		t.Fatalf("want incomplete-setup error, got %v", err)
+	f, home := setupMCPSetupEnv(t, false)
+	cfgPath := filepath.Join(home, ".claude.json")
+	if err := os.WriteFile(cfgPath, []byte(`{"numStartups": 3, "mcpServers": {"other": {"command": "x"}}}`), 0o644); err != nil {
+		t.Fatal(err)
 	}
-	err := installMCPAgent(findMCPAgent("claude"), "grimoire")
-	if err == nil || !strings.Contains(err.Error(), "claude mcp add -s user grimoire -- grimoire mcp serve") {
-		t.Fatalf("want error with manual command, got %v", err)
+	if err := runMCPInstall(nil, nil); err != nil {
+		t.Fatalf("install without claude CLI: %v", err)
+	}
+	if err := runMCPInstall(nil, nil); err != nil {
+		t.Fatalf("re-run: %v", err)
+	}
+	if len(f.calls) != 0 {
+		t.Fatalf("claude CLI called despite not on PATH: %v", f.calls)
+	}
+	b, _ := os.ReadFile(cfgPath)
+	for _, want := range []string{`"grimoire"`, `"stdio"`, `"other"`, `"numStartups": 3`} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf(".claude.json missing %s: %s", want, b)
+		}
+	}
+	s, _ := os.ReadFile(filepath.Join(home, ".claude", "settings.json"))
+	for _, want := range []string{"statusLine", "grimoire statusline", "hook prompt"} {
+		if !strings.Contains(string(s), want) {
+			t.Errorf("settings.json missing %q: %s", want, s)
+		}
+	}
+
+	if err := runMCPUninstall(nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	b, _ = os.ReadFile(cfgPath)
+	if strings.Contains(string(b), `"grimoire"`) || !strings.Contains(string(b), `"other"`) {
+		t.Errorf("uninstall: want grimoire removed, other kept: %s", b)
 	}
 }
 

@@ -46,7 +46,27 @@ type mcpAgent struct {
 	fileRegister      func(scope, serve string) (bool, error)
 	fileUnregister    func(scope string) (bool, error)
 	configPath        func(scope string) string // the file fileRegister edits
-	verify            string
+	// cliFallback registers through the agent's config file when its CLI is
+	// not on PATH (Claude Code used only from the desktop app or an IDE).
+	cliFallback *jsonServerFile
+	verify      string
+}
+
+// claudeMCPFile is where Claude Code keeps MCP servers: ~/.claude.json at
+// user scope, .mcp.json at project scope. The entry matches what
+// `claude mcp add` writes.
+var claudeMCPFile = mcpServersFile("claude", func(serve string) map[string]any {
+	return map[string]any{"type": "stdio", "command": serve, "args": []string{"mcp", "serve"}, "env": map[string]any{}}
+})
+
+// useCLIFallback reports whether a registers through its config file because
+// its CLI is missing.
+func (a *mcpAgent) useCLIFallback() bool {
+	if a.cliFallback == nil {
+		return false
+	}
+	_, err := mcpLookPath(a.bin)
+	return err != nil
 }
 
 var mcpAgents = []mcpAgent{
@@ -57,6 +77,7 @@ var mcpAgents = []mcpAgent{
 		},
 		remove:       func(scope string) []string { return []string{"mcp", "remove", "-s", scope, "grimoire"} },
 		existsMarker: "already exists",
+		cliFallback:  &claudeMCPFile,
 		verify:       "/mcp in a new session",
 	},
 	{
@@ -377,6 +398,14 @@ func installMCPAgent(a *mcpAgent, serve string) error {
 			return err
 		}
 		reportChange(changed, fmt.Sprintf("registered MCP server (%s scope)", scope), "MCP server already registered")
+	case a.useCLIFallback():
+		p := a.cliFallback.path(scope)
+		changed, err := a.cliFallback.register(scope, serve)
+		if err != nil {
+			return fmt.Errorf("%s CLI not found in PATH, and writing %s failed: %w", a.bin, p, err)
+		}
+		reportChange(changed, fmt.Sprintf("%s CLI not found — registered MCP server in %s", a.bin, p),
+			"MCP server already registered in "+p)
 	default:
 		args := a.add(scope, serve)
 		manual := a.bin + " " + strings.Join(args, " ")
@@ -640,6 +669,13 @@ func runMCPUninstall(_ *cobra.Command, _ []string) error {
 				fmt.Fprintf(os.Stderr, "  %s  %v\n", tui.IconWarn, err)
 			} else if changed {
 				fmt.Printf("  %s  unregistered MCP server (%s scope)\n", tui.IconOK, scope)
+			}
+		case a.useCLIFallback():
+			changed, err := a.cliFallback.unregister(scope)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "  %s  %v\n", tui.IconWarn, err)
+			} else if changed {
+				fmt.Printf("  %s  unregistered MCP server from %s\n", tui.IconOK, a.cliFallback.path(scope))
 			}
 		default:
 			if _, err := mcpLookPath(a.bin); err != nil {

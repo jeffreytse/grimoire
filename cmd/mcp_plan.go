@@ -18,6 +18,8 @@ func mcpPlan(a *mcpAgent, scope, serve string, install bool) []string {
 	switch {
 	case a.configPath != nil:
 		steps = append(steps, "edit "+a.configPath(scope)+" (grimoire server entry)")
+	case a.useCLIFallback():
+		steps = append(steps, "edit "+a.cliFallback.path(scope)+" (grimoire server entry; "+a.bin+" CLI not found)")
 	case install:
 		steps = append(steps, "run "+a.bin+" "+strings.Join(a.add(scope, serve), " "))
 	default:
