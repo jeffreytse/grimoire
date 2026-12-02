@@ -42,7 +42,7 @@ func configureSkillsAgent(ag string) {
 		}
 	}
 	if !flagInstallNoStatus {
-		if err := installStatusLineFor(ag, "user", bin, flagInstallStatusLine); err != nil {
+		if err := installStatusLineFor(ag, "user", bin, flagInstallStatusLine, "grimoire install --target claude --statusline"); err != nil {
 			fmt.Fprintf(os.Stderr, "  warn: %v\n", err)
 		}
 	}

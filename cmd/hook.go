@@ -182,13 +182,15 @@ func runHookSession(in io.Reader, out io.Writer) {
 	var input hookInput
 	// Some agents send no input to session hooks; that is fine.
 	_ = json.Unmarshal(raw, &input)
+	// After an upgrade, bring the agents' grimoire settings up to this version.
+	upgraded := refreshSetupsIfUpgraded()
 	l := displayLevelSetting()
 	if active, src := grimoireActive(input.SessionID); !active {
-		writeHookOutput(out, input.HookEventName, "SessionStart", inactiveRule, inactiveSessionStatus(l, src))
+		writeHookOutput(out, input.HookEventName, "SessionStart", inactiveRule, joinLines(inactiveSessionStatus(l, src), upgraded))
 		return
 	}
 	ctx, msg := sessionTurn(l)
-	writeHookOutput(out, input.HookEventName, "SessionStart", ctx, joinLines(msg, scopeStatus(l)))
+	writeHookOutput(out, input.HookEventName, "SessionStart", ctx, joinLines(msg, scopeStatus(l), upgraded))
 }
 
 // writeHookOutput prints ctx as the hook's additional context and msg as the

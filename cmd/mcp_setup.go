@@ -380,6 +380,9 @@ func runMCPInstall(_ *cobra.Command, _ []string) error {
 			failed = append(failed, a.key)
 			continue
 		}
+		if err := recordSetup(currentSetupRecord(a.key)); err != nil {
+			fmt.Fprintf(os.Stderr, "  %s  recording setup for upgrades: %v\n", tui.IconWarn, err)
+		}
 		fmt.Printf("     verify: %s\n", a.verify)
 	}
 	fmt.Println("\n  Start a new agent session to pick up the grimoire server and instruction.")
@@ -426,7 +429,14 @@ func installMCPAgent(a *mcpAgent, serve string) error {
 			return fmt.Errorf("registering with %s failed: %v: %s — register manually: %s", a.bin, err, out, manual)
 		}
 	}
+	return configureMCPAgent(a, serve)
+}
 
+// configureMCPAgent writes everything after server registration: the
+// instruction, tool approvals, status line badge and hooks, following the
+// --no-* flags. It is idempotent, so a refresh after an upgrade reuses it.
+func configureMCPAgent(a *mcpAgent, serve string) error {
+	scope := flagMCPSetupScope
 	if flagMCPSetupNoConfigure {
 		return nil
 	}
@@ -468,12 +478,19 @@ func installMCPAgent(a *mcpAgent, serve string) error {
 // installStatusLine adds the [GRIMOIRE] badge to Claude Code's status line.
 // Another tool's status line is chained only with --statusline.
 func installStatusLine(ag, scope, serve string) error {
-	return installStatusLineFor(ag, scope, serve, flagMCPSetupStatusLine)
+	return installStatusLineFor(ag, scope, serve, flagMCPSetupStatusLine, mcpStatusLineRerun(scope))
+}
+
+// mcpStatusLineRerun is the command that chains another tool's status line
+// behind the badge in MCP mode.
+func mcpStatusLineRerun(scope string) string {
+	return "grimoire mcp install --target claude --scope " + scope + " --statusline"
 }
 
 // installStatusLineFor adds the badge to ag's status line (Claude Code only),
-// chaining another tool's status line only when chain is set.
-func installStatusLineFor(ag, scope, serve string, chain bool) error {
+// chaining another tool's status line only when chain is set. rerun is the
+// command shown when another tool's status line is left alone.
+func installStatusLineFor(ag, scope, serve string, chain bool, rerun string) error {
 	if ag != "claude" {
 		return nil
 	}
@@ -483,8 +500,8 @@ func installStatusLineFor(ag, scope, serve string, chain bool) error {
 		return fmt.Errorf("adding status line badge to %s: %w", p, err)
 	}
 	if other != "" {
-		fmt.Printf("  %s  status line already used (%s) — rerun with --statusline to show the [GRIMOIRE] badge after it\n",
-			tui.IconSkip, other)
+		fmt.Printf("  %s  [GRIMOIRE] badge not added: the status line is already used by %s\n", tui.IconWarn, other)
+		fmt.Printf("       to show the badge after it, run: %s\n", rerun)
 		return nil
 	}
 	reportChange(changed, "added [GRIMOIRE] status line badge to "+p, "status line badge already in "+p)
@@ -691,6 +708,9 @@ func runMCPUninstall(_ *cobra.Command, _ []string) error {
 		removePromptHook(a.key, scope)
 		removeToolAllow(a.key, scope)
 		removeStatusLine(a.key, scope)
+		if err := forgetSetup(a.key, scope, getProjectDir()); err != nil {
+			fmt.Fprintf(os.Stderr, "  %s  %v\n", tui.IconWarn, err)
+		}
 		path := agent.MCPInstructionFile(a.key, scope, getProjectDir())
 		if path == "" {
 			continue

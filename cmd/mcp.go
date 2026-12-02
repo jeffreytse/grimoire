@@ -65,6 +65,11 @@ func init() {
 }
 
 func runMCPServe(_ *cobra.Command, _ []string) error {
+	// Agents without a session hook pick up an upgrade here. This runs before
+	// the stdio server starts: stdout is the JSON-RPC channel.
+	if notice := refreshSetupsIfUpgraded(); notice != "" {
+		fmt.Fprintln(os.Stderr, notice)
+	}
 	s := server.NewMCPServer(
 		"grimoire",
 		strings.TrimPrefix(cliVersion, "v"),

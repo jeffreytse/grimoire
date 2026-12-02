@@ -37,7 +37,7 @@ func setupMCPSetupEnv(t *testing.T, claudeOnPath bool) (f *fakeClaude, home stri
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	// Agent dirs the caller's shell may point elsewhere: keep every write in home.
-	for _, v := range []string{"KIMI_CODE_HOME", "PI_CODING_AGENT_DIR", "PI_CONFIG_DIR", "COPILOT_HOME", "CODEX_HOME"} {
+	for _, v := range []string{"KIMI_CODE_HOME", "PI_CODING_AGENT_DIR", "PI_CONFIG_DIR", "COPILOT_HOME", "CODEX_HOME", "GRIMOIRE_HOME"} {
 		t.Setenv(v, "")
 	}
 	pkg := t.TempDir()

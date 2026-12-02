@@ -44,27 +44,37 @@ func mcpPlan(a *mcpAgent, scope, serve string, install bool) []string {
 	if install && flagMCPSetupNoHook {
 		return steps
 	}
-	switch a.key {
-	case "opencode":
-		steps = append(steps, "write "+agent.OpenCodePluginFile(scope, dir)+" (prompt hook plugin)")
-	case "pi":
-		steps = append(steps, "write "+agent.PiExtensionFile(scope, dir)+" (prompt hook extension)")
-	case "copilot":
-		steps = append(steps, "write "+agent.CopilotHooksFile(scope, dir)+" (session and prompt hooks)")
-	case "omp":
-		steps = append(steps, "write "+agent.OMPExtensionFile(scope, dir)+" (prompt hook extension)")
-	case "kimi":
-		if scope == "user" {
-			steps = append(steps, "edit "+agent.KimiConfigFile()+" (prompt hook)")
-		}
-	case "antigravity":
-		steps = append(steps, "edit "+agent.AntigravityHooksFile(scope, dir)+" (session and prompt hooks)")
-	default:
-		if _, ok := agent.PromptHookFor(a.key); ok {
-			steps = append(steps, "edit "+agent.PromptHookFile(a.key, scope, dir)+" (prompt and session hooks)")
-		}
+	if p, verb, what := promptHookPath(a.key, scope, dir); p != "" {
+		steps = append(steps, verb+" "+p+" ("+what+")")
 	}
 	return steps
+}
+
+// promptHookPath is the file where `grimoire mcp install` puts ag's hooks,
+// with the verb and description the dry-run plan shows. p is "" when ag has
+// no hook at scope.
+func promptHookPath(ag, scope, dir string) (p, verb, what string) {
+	switch ag {
+	case "opencode":
+		return agent.OpenCodePluginFile(scope, dir), "write", "prompt hook plugin"
+	case "pi":
+		return agent.PiExtensionFile(scope, dir), "write", "prompt hook extension"
+	case "copilot":
+		return agent.CopilotHooksFile(scope, dir), "write", "session and prompt hooks"
+	case "omp":
+		return agent.OMPExtensionFile(scope, dir), "write", "prompt hook extension"
+	case "kimi":
+		if scope == "user" {
+			return agent.KimiConfigFile(), "edit", "prompt hook"
+		}
+		return "", "", ""
+	case "antigravity":
+		return agent.AntigravityHooksFile(scope, dir), "edit", "session and prompt hooks"
+	}
+	if _, ok := agent.PromptHookFor(ag); ok {
+		return agent.PromptHookFile(ag, scope, dir), "edit", "prompt and session hooks"
+	}
+	return "", "", ""
 }
 
 func printMCPPlan(targets []*mcpAgent, serve string, install bool) {
