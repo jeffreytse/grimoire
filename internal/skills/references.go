@@ -54,7 +54,7 @@ func ReferenceText(skillDir string) string {
 			continue
 		}
 		b.WriteString("\n\n")
-		b.Write(raw)
+		_, _ = b.Write(raw) // strings.Builder.Write never returns an error
 	}
 	return b.String()
 }
