@@ -481,7 +481,7 @@ func explicitSkillContext(names []string) (ctx string, loaded, unknown []string)
 			b.WriteString(mcpChainRule + "\n\n")
 		}
 		loaded = append(loaded, name)
-		inline := fmt.Sprintf("The user invoked grimoire skill %q. Follow it for this prompt, applied to the rest of the user's message.\n\n%s\n\n", name, strings.TrimSpace(string(content)))
+		inline := fmt.Sprintf("The user invoked grimoire skill %q. Follow it for this prompt, applied to the rest of the user's message.%s\n\n%s\n\n", name, referencesNote(name, path), strings.TrimSpace(string(content)))
 		if b.Len()+len(inline) <= hookInlineBudget {
 			b.WriteString(inline)
 			continue

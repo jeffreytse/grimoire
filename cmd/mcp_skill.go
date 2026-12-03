@@ -122,7 +122,7 @@ func promptGrimoireSkill(_ context.Context, request mcp.GetPromptRequest) (*mcp.
 	if err != nil {
 		return nil, fmt.Errorf("reading SKILL.md for %q: %w", name, err)
 	}
-	text := fmt.Sprintf("Follow this grimoire skill (%s) for the current task. %s\n\n%s", name, mcpChainRule, content)
+	text := fmt.Sprintf("Follow this grimoire skill (%s) for the current task. %s%s\n\n%s", name, mcpChainRule, referencesNote(name, path), content)
 	return mcp.NewGetPromptResult(
 		"grimoire skill: "+name,
 		[]mcp.PromptMessage{mcp.NewPromptMessage(mcp.RoleUser, mcp.NewTextContent(text))},

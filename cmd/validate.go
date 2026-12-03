@@ -759,6 +759,9 @@ func validateSkill(skillMDPath string) validateResult {
 		warn("body: missing one-sentence purpose statement after '# Title' heading")
 	}
 
+	// ── reference files ──────────────────────────────────────────────────────
+	validateReferences(skillMDPath, content, fail, warn)
+
 	return result
 }
 

@@ -108,3 +108,18 @@ func TestReadVersion_EmptyFile_ReturnsEmpty(t *testing.T) {
 		t.Errorf("readVersion(empty file) = %q; want empty string", got)
 	}
 }
+
+func TestClassifyPath_References(t *testing.T) {
+	cases := []struct{ in, kind, name string }{
+		{"skills/eng/dev/skills/apply-x/SKILL.md", "skill", "eng/dev/skills/apply-x"},
+		{"skills/eng/dev/skills/apply-x/references/python.md", "skill-reference", "eng/dev/skills/apply-x"},
+		{"skills/eng/dev/skills/apply-x/references/sub/deep.md", "", ""},
+		{"docs/references/x.md", "", ""},
+		{"profiles/backend.toml", "profile", "backend"},
+	}
+	for _, c := range cases {
+		if k, n := classifyPath(c.in); k != c.kind || n != c.name {
+			t.Errorf("classifyPath(%q) = %q, %q; want %q, %q", c.in, k, n, c.kind, c.name)
+		}
+	}
+}

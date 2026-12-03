@@ -110,9 +110,10 @@ func registerMCPTools(s *server.MCPServer) {
 
 	addTool(s,
 		mcp.NewTool("grimoire_get_skill",
-			mcp.WithDescription(routeDirective()+" Fetch the full SKILL.md content for a skill by exact name. When the user writes `grimoire:<skill-name>`, call this with that name directly (no search). A leading `grimoire:` is accepted; an unknown name returns close matches. Returns name, full content, and source path. To load several skills at once (e.g. the steps of a plan), pass `names` instead of `name`."),
+			mcp.WithDescription(routeDirective()+" Fetch the full SKILL.md content for a skill by exact name. When the user writes `grimoire:<skill-name>`, call this with that name directly (no search). A leading `grimoire:` is accepted; an unknown name returns close matches. Returns name, full content, and source path. To load several skills at once (e.g. the steps of a plan), pass `names` instead of `name`. When a skill lists `references` and a step links one (references/<file>.md), pass `name` plus `file` to load that reference file."),
 			mcp.WithString("name", mcp.Description("Skill name (e.g. propose-conventional-commit)")),
 			mcp.WithArray("names", mcp.WithStringItems(), mcp.Description("Several skill names to load in one call (max 20); used instead of name")),
+			mcp.WithString("file", mcp.Description("With name: one of the skill's reference files to load instead of SKILL.md (e.g. references/python.md)")),
 		),
 		toolGrimoireGetSkill,
 	)

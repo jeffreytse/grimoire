@@ -51,10 +51,23 @@ func InstallSkill(src, destDir string, symlink bool) (installed bool, err error)
 	// copy mode — guard against overwriting an unmanaged directory
 	if info, lErr := os.Lstat(dest); lErr == nil {
 		isSymlink := info.Mode()&os.ModeSymlink != 0
-		if !isSymlink {
+		if isSymlink {
+			// Left by an earlier symlink-mode install. Copying through it
+			// would write into the package source (and truncate files that
+			// are copied onto themselves), so drop the link first.
+			if err := os.Remove(dest); err != nil {
+				return false, fmt.Errorf("removing old symlink %s: %w", dest, err)
+			}
+		} else {
 			if _, mErr := os.Stat(filepath.Join(dest, managedMarker)); mErr != nil {
 				fmt.Fprintf(os.Stderr, "  warn: %s already exists and is not managed by grimoire, skipping\n", name)
 				return false, nil
+			}
+			// A grimoire-managed copy: replace it wholesale so files the
+			// skill no longer has (renamed or removed references/) do not
+			// linger beside the new ones.
+			if err := os.RemoveAll(dest); err != nil {
+				return false, fmt.Errorf("replacing %s: %w", dest, err)
 			}
 		}
 	}
@@ -150,6 +163,10 @@ func CleanBrokenSymlinks(dir string) (int, error) {
 }
 
 func copyDir(src, dest string) error {
+	root, err := filepath.EvalSymlinks(src)
+	if err != nil {
+		return err
+	}
 	return filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -162,8 +179,26 @@ func copyDir(src, dest string) error {
 		if d.IsDir() {
 			return os.MkdirAll(target, 0o755)
 		}
+		if !d.Type().IsRegular() {
+			// A symlink is copied only when it resolves to a regular file
+			// inside the skill: one pointing elsewhere in a third-party
+			// package could pull any file on disk into the agent's skills.
+			resolved, rErr := filepath.EvalSymlinks(path)
+			if rErr != nil || !pathWithin(root, resolved) {
+				return nil
+			}
+			if info, sErr := os.Stat(resolved); sErr != nil || !info.Mode().IsRegular() {
+				return nil
+			}
+		}
 		return copyFile(path, target)
 	})
+}
+
+// pathWithin reports whether path is root or lies beneath it.
+func pathWithin(root, path string) bool {
+	rel, err := filepath.Rel(root, path)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 func copyFile(src, dest string) error {

@@ -313,6 +313,11 @@ func PackageChangesSince(dir, oldCommit string) (PackageChanges, error) {
 	}
 
 	var out PackageChanges
+	// Each skill is reported once, in diff order: "added" when its SKILL.md
+	// is new, otherwise "updated" — including when only reference files
+	// (references/*.md) were added, edited or removed.
+	skillAdded, skillSeen := map[string]bool{}, map[string]bool{}
+	var skillOrder []string
 	for _, c := range diffs {
 		from, to := c.From.Name, c.To.Name
 		activePath := to
@@ -327,11 +332,13 @@ func PackageChangesSince(dir, oldCommit string) (PackageChanges, error) {
 		isDel := to == ""
 		_ = isDel // deletions noted but not surfaced separately yet
 		switch kind {
-		case "skill":
-			if isAdd {
-				out.SkillsAdded = append(out.SkillsAdded, name)
-			} else {
-				out.SkillsUpdated = append(out.SkillsUpdated, name)
+		case "skill", "skill-reference":
+			if !skillSeen[name] {
+				skillSeen[name] = true
+				skillOrder = append(skillOrder, name)
+			}
+			if kind == "skill" && isAdd {
+				skillAdded[name] = true
 			}
 		case "profile":
 			if isAdd {
@@ -341,11 +348,23 @@ func PackageChangesSince(dir, oldCommit string) (PackageChanges, error) {
 			}
 		}
 	}
+	for _, name := range skillOrder {
+		if skillAdded[name] {
+			out.SkillsAdded = append(out.SkillsAdded, name)
+		} else {
+			out.SkillsUpdated = append(out.SkillsUpdated, name)
+		}
+	}
 	return out, nil
 }
 
 // classifyPath returns the artifact kind and derived display name for a package path.
+// A file under a skill's references/ folder is a "skill-reference" of that skill.
 func classifyPath(p string) (kind, name string) {
+	if i := strings.LastIndex(p, "/references/"); i >= 0 && strings.HasPrefix(p, "skills/") && strings.HasSuffix(p, ".md") &&
+		!strings.Contains(p[i+len("/references/"):], "/") {
+		return "skill-reference", strings.TrimPrefix(p[:i], "skills/")
+	}
 	switch {
 	case strings.HasSuffix(p, "SKILL.md"):
 		return "skill", skillPathToName(p)

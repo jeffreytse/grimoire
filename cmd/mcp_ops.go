@@ -881,6 +881,17 @@ type mcpGetSkillOutput struct {
 	// Related lists the skills this one points to, so the agent can go on
 	// retrieving without another search.
 	Related []string `json:"related,omitempty"`
+	// References lists the skill's reference files (references/<name>.md),
+	// loaded on demand with file when a step links one.
+	References []string `json:"references,omitempty"`
+}
+
+// mcpGetReferenceOutput is grimoire_get_skill called with file: one
+// reference file of a skill, loaded when a step of SKILL.md links it.
+type mcpGetReferenceOutput struct {
+	Name    string `json:"name"`
+	File    string `json:"file"`
+	Content string `json:"content"`
 }
 
 // mcpGetSkillsMax caps a names batch; workflows chain a handful of skills.
@@ -898,8 +909,10 @@ type mcpGetSkillsEntry struct {
 	Content string   `json:"content,omitempty"`
 	Path    string   `json:"path,omitempty"`
 	Related []string `json:"related,omitempty"`
-	Note    string   `json:"note,omitempty"` // e.g. not in this project's grimoire.toml
-	Error   string   `json:"error,omitempty"`
+	// References lists reference files, fetched with grimoire_get_skill name+file.
+	References []string `json:"references,omitempty"`
+	Note       string   `json:"note,omitempty"` // e.g. not in this project's grimoire.toml
+	Error      string   `json:"error,omitempty"`
 }
 
 // relatedLine matches a front-matter related: list, inline ([a, b]) or as a
@@ -936,11 +949,26 @@ func relatedSkills(content string) []string {
 
 func toolGrimoireGetSkill(_ context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) { //nolint:gocritic
 	if names := request.GetStringSlice("names", nil); len(names) > 0 {
+		if strings.TrimSpace(request.GetString("file", "")) != "" {
+			return mcp.NewToolResultError("file loads one skill's reference file: pass it with name, not names"), nil
+		}
 		return getSkillsBatch(names), nil
 	}
 	name, skillPath, err := resolveSkillOrSuggest(skillNameArg(request))
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
+	}
+
+	if file := strings.TrimSpace(request.GetString("file", "")); file != "" {
+		refContent, refErr := readReferenceFile(skillPath, file)
+		if refErr != nil {
+			return mcp.NewToolResultError(fmt.Sprintf("%s: %v", name, refErr)), nil
+		}
+		return jsonResult(mcpGetReferenceOutput{
+			Name:    name,
+			File:    referencesDir + "/" + strings.TrimPrefix(file, referencesDir+"/"),
+			Content: refContent,
+		})
 	}
 
 	content, err := os.ReadFile(filepath.Join(skillPath, "SKILL.md"))
@@ -949,11 +977,12 @@ func toolGrimoireGetSkill(_ context.Context, request mcp.CallToolRequest) (*mcp.
 	}
 
 	return jsonResult(mcpGetSkillOutput{
-		Name:    name,
-		Content: string(content),
-		Path:    skillPath,
-		Note:    joinNonEmpty(skillNote(), outOfScopeNote(name, skillPath)),
-		Related: relatedSkills(string(content)),
+		Name:       name,
+		Content:    string(content),
+		Path:       skillPath,
+		Note:       joinNonEmpty(skillNote(), outOfScopeNote(name, skillPath)),
+		Related:    relatedSkills(string(content)),
+		References: referencePaths(skillPath),
 	})
 }
 
@@ -993,7 +1022,7 @@ func getSkillsBatch(names []string) *mcp.CallToolResult {
 			out.Skills = append(out.Skills, mcpGetSkillsEntry{Name: name, Error: fmt.Sprintf("reading SKILL.md: %v", err)})
 			continue
 		}
-		out.Skills = append(out.Skills, mcpGetSkillsEntry{Name: name, Content: string(content), Path: skillPath, Related: relatedSkills(string(content)), Note: outOfScopeNote(name, skillPath)})
+		out.Skills = append(out.Skills, mcpGetSkillsEntry{Name: name, Content: string(content), Path: skillPath, Related: relatedSkills(string(content)), References: referencePaths(skillPath), Note: outOfScopeNote(name, skillPath)})
 	}
 	res, err := jsonResult(out)
 	if err != nil {

@@ -1252,14 +1252,26 @@ func resolveInstallPool(r *config.Config) ([]skills.Skill, []skills.SkillConflic
 	return all, conflicts, nil
 }
 
-// skillChecksum returns sha256:<hex> of the skill's SKILL.md content, or "" on error.
+// skillChecksum returns sha256:<hex> of the skill's content, or "" on error:
+// SKILL.md, then each reference file (name and bytes, sorted by name). A skill
+// without references/ hashes exactly as before — SKILL.md bytes only — so
+// existing lock entries stay valid.
 func skillChecksum(skillPath string) string {
 	data, err := os.ReadFile(filepath.Join(skillPath, "SKILL.md"))
 	if err != nil {
 		return ""
 	}
-	sum := sha256.Sum256(data)
-	return "sha256:" + hex.EncodeToString(sum[:])
+	h := sha256.New()
+	_, _ = h.Write(data)
+	for _, name := range listReferenceFiles(skillPath) {
+		ref, rErr := os.ReadFile(filepath.Join(skillPath, referencesDir, name))
+		if rErr != nil {
+			return ""
+		}
+		_, _ = h.Write([]byte("\x00" + referencesDir + "/" + name + "\x00"))
+		_, _ = h.Write(ref)
+	}
+	return "sha256:" + hex.EncodeToString(h.Sum(nil))
 }
 
 func joinAgentNames(agents []string) string {

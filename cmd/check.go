@@ -65,6 +65,10 @@ type skillRubric struct {
 	Name     string
 	Body     string
 	Criteria []string // from SKILL.md frontmatter criteria: — empty when not defined
+	// Refs is the skill's reference files rendered as Markdown sections. It is
+	// part of the rubric and its hash, but not scanned for extension hints:
+	// per-language reference files must not narrow which files are checked.
+	Refs string
 }
 
 var checkCmd = &cobra.Command{
@@ -785,7 +789,9 @@ func runIndependentCheck(goCtx context.Context, projectDir string, overrideFiles
 		if strings.TrimSpace(sk.Body) == "" {
 			continue
 		}
-		rubrics = append(rubrics, skillRubric{sk.Name, sk.Body, sk.Criteria})
+		// Reference files carry lookup criteria (checklists, per-language
+		// rules) that belong to the practice, so the rubric includes them.
+		rubrics = append(rubrics, skillRubric{Name: sk.Name, Body: sk.Body, Criteria: sk.Criteria, Refs: referenceAppendix(sk.Path)})
 	}
 
 	if len(rubrics) == 0 {
@@ -894,6 +900,7 @@ func runIndependentCheck(goCtx context.Context, projectDir string, overrideFiles
 				rb.WriteString("\n")
 			}
 			rb.WriteString(r.Body)
+			rb.WriteString(r.Refs)
 			rb.WriteString("\n\n")
 		}
 		fmt.Printf("Independent check rubric (profile: %s, %d skill(s)):\n\n", ctx.Profile, len(rubrics))
@@ -931,6 +938,7 @@ func runIndependentCheck(goCtx context.Context, projectDir string, overrideFiles
 			skillsStr.WriteString("\n")
 		}
 		skillsStr.WriteString(r.Body)
+		skillsStr.WriteString(r.Refs)
 		skillsStr.WriteString("\n\n")
 	}
 
@@ -1724,6 +1732,7 @@ func computeRubricHash(rubrics []skillRubric) string {
 	for _, r := range rubrics {
 		_, _ = h.Write([]byte(r.Name))
 		_, _ = h.Write([]byte(r.Body))
+		_, _ = h.Write([]byte(r.Refs))
 		for _, c := range r.Criteria {
 			_, _ = h.Write([]byte(c))
 		}
