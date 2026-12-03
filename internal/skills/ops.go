@@ -19,6 +19,15 @@ func InstallSkill(src, destDir string, symlink bool) (installed bool, err error)
 	name := filepath.Base(src)
 	dest := filepath.Join(destDir, name)
 
+	// A symlinked install exposes the package folder as is, including any
+	// link inside it that points elsewhere on disk (a third-party package's
+	// references/x.md → ~/.ssh/id_rsa). Such a skill is copied instead, and
+	// copyDir leaves those links out.
+	if symlink && hasEscapingSymlink(src) {
+		fmt.Fprintf(os.Stderr, "  warn: %s contains links outside the skill — installing a copy without them\n", name)
+		symlink = false
+	}
+
 	if symlink {
 		if existing, err := os.Readlink(dest); err == nil {
 			if existing == src {
@@ -49,25 +58,14 @@ func InstallSkill(src, destDir string, symlink bool) (installed bool, err error)
 	}
 
 	// copy mode — guard against overwriting an unmanaged directory
+	existing, isSymlink := false, false
 	if info, lErr := os.Lstat(dest); lErr == nil {
-		isSymlink := info.Mode()&os.ModeSymlink != 0
-		if isSymlink {
-			// Left by an earlier symlink-mode install. Copying through it
-			// would write into the package source (and truncate files that
-			// are copied onto themselves), so drop the link first.
-			if err := os.Remove(dest); err != nil {
-				return false, fmt.Errorf("removing old symlink %s: %w", dest, err)
-			}
-		} else {
+		existing = true
+		isSymlink = info.Mode()&os.ModeSymlink != 0
+		if !isSymlink {
 			if _, mErr := os.Stat(filepath.Join(dest, managedMarker)); mErr != nil {
 				fmt.Fprintf(os.Stderr, "  warn: %s already exists and is not managed by grimoire, skipping\n", name)
 				return false, nil
-			}
-			// A grimoire-managed copy: replace it wholesale so files the
-			// skill no longer has (renamed or removed references/) do not
-			// linger beside the new ones.
-			if err := os.RemoveAll(dest); err != nil {
-				return false, fmt.Errorf("replacing %s: %w", dest, err)
 			}
 		}
 	}
@@ -75,12 +73,41 @@ func InstallSkill(src, destDir string, symlink bool) (installed bool, err error)
 	if err := os.MkdirAll(destDir, 0o755); err != nil {
 		return false, fmt.Errorf("creating %s: %w", destDir, err)
 	}
-	if err := copyDir(src, dest); err != nil {
+	// Build the new copy beside dest, then swap it in. A failed copy leaves
+	// the old install untouched, and never a half-copied folder without the
+	// managed marker that later installs would refuse to replace.
+	tmp, err := os.MkdirTemp(destDir, "."+name+".grimoire-tmp-")
+	if err != nil {
+		return false, fmt.Errorf("staging %s: %w", name, err)
+	}
+	if err := copyDir(src, tmp); err != nil {
+		_ = os.RemoveAll(tmp)
 		return false, fmt.Errorf("copying %s: %w", name, err)
 	}
 	// write marker so uninstall can confirm this copy is grimoire-managed
-	if err := os.WriteFile(filepath.Join(dest, managedMarker), []byte(src+"\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(tmp, managedMarker), []byte(src+"\n"), 0o644); err != nil {
+		_ = os.RemoveAll(tmp)
 		return false, fmt.Errorf("writing marker in %s: %w", name, err)
+	}
+	if existing {
+		// A symlink left by an earlier symlink-mode install is unlinked (never
+		// followed: copying through it truncated the package's own files). A
+		// managed copy is replaced wholesale, so files the skill no longer has
+		// (renamed or removed references/) do not linger.
+		var rmErr error
+		if isSymlink {
+			rmErr = os.Remove(dest)
+		} else {
+			rmErr = os.RemoveAll(dest)
+		}
+		if rmErr != nil {
+			_ = os.RemoveAll(tmp)
+			return false, fmt.Errorf("replacing %s: %w", dest, rmErr)
+		}
+	}
+	if err := os.Rename(tmp, dest); err != nil {
+		_ = os.RemoveAll(tmp)
+		return false, fmt.Errorf("installing %s: %w", name, err)
 	}
 	return true, nil
 }
@@ -193,6 +220,31 @@ func copyDir(src, dest string) error {
 		}
 		return copyFile(path, target)
 	})
+}
+
+// hasEscapingSymlink reports whether src contains a symlink that is broken or
+// resolves outside src.
+func hasEscapingSymlink(src string) bool {
+	root, err := filepath.EvalSymlinks(src)
+	if err != nil {
+		return false
+	}
+	escaping := false
+	_ = filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || escaping {
+			return nil
+		}
+		if d.Type()&fs.ModeSymlink == 0 {
+			return nil
+		}
+		resolved, rErr := filepath.EvalSymlinks(path)
+		if rErr != nil || !pathWithin(root, resolved) {
+			escaping = true
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return escaping
 }
 
 // pathWithin reports whether path is root or lies beneath it.

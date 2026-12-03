@@ -37,14 +37,14 @@ var fields = []field{
 	{1, func(sk *skills.Skill) string { return sk.Domain + " " + sk.Subdomain }},
 }
 
-// BodyWeight is the BM25F weight of a skill's body (its full SKILL.md text)
-// when Options.Body is set. The body holds the words practitioners use for
+// BodyWeight is the BM25F weight of a skill's body (its full SKILL.md text
+// plus its reference files) when Options.Body is set. The body holds the words practitioners use for
 // a problem ("rollback", "go-live") that the name and tags often lack, but
 // also many incidental words, so it counts for less than the description.
 var BodyWeight = 0.3
 
 // bodyField is the optional body field.
-var bodyField = field{0, func(sk *skills.Skill) string { return sk.Body }}
+var bodyField = field{0, func(sk *skills.Skill) string { return sk.Body + sk.RefText }}
 
 // Options narrow and widen a search.
 type Options struct {

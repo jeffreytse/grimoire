@@ -123,6 +123,10 @@ type Skill struct {
 	// Used as the compliance rubric — the AI infers criteria from the full text.
 	Body string `json:"body,omitempty"`
 
+	// RefText is the text of the skill's references/*.md files, loaded with
+	// Body for full-text search. Not serialized: it is derived from disk.
+	RefText string `json:"-"`
+
 	// Lifecycle and citation fields (STANDARD.md).
 	Source            string   `json:"source,omitempty"`
 	Emerging          bool     `json:"emerging,omitempty"`
@@ -287,6 +291,7 @@ func listSkillsInDir(dir, domainName, subdomainName string, withBody bool) ([]Sk
 			Dependencies:      meta.Dependencies,
 			Criteria:          meta.Criteria,
 			Body:              body,
+			RefText:           refTextFor(body, skillPath),
 			Source:            meta.Source,
 			Emerging:          meta.Emerging,
 			Stable:            meta.Stable,
@@ -389,6 +394,7 @@ func listAllSkills(skillsRoot string, withBody bool) ([]Skill, error) {
 				Dependencies:      meta.Dependencies,
 				Criteria:          meta.Criteria,
 				Body:              body,
+				RefText:           refTextFor(body, e.path),
 				Source:            meta.Source,
 				Emerging:          meta.Emerging,
 				Stable:            meta.Stable,
@@ -474,6 +480,7 @@ func ParseSkillFile(path string) (Skill, error) {
 		Dependencies:      meta.Dependencies,
 		Criteria:          meta.Criteria,
 		Body:              body,
+		RefText:           refTextFor(body, dir),
 		Source:            meta.Source,
 		Emerging:          meta.Emerging,
 		Stable:            meta.Stable,
@@ -510,6 +517,7 @@ func ParseSkillFromContent(content, dir string) (Skill, error) {
 		Dependencies:      meta.Dependencies,
 		Criteria:          meta.Criteria,
 		Body:              body,
+		RefText:           refTextFor(body, dir),
 		Source:            meta.Source,
 		Emerging:          meta.Emerging,
 		Stable:            meta.Stable,
@@ -550,4 +558,13 @@ func WalkSkillFiles(root string) ([]string, error) {
 func Description(skillDir string) string {
 	meta, _ := parseSkillMeta(skillDir, false)
 	return meta.Description
+}
+
+// refTextFor loads a skill's reference text alongside its body, for full-text
+// search. Metadata-only listings (no body) skip it and stay free of file reads.
+func refTextFor(body, skillDir string) string {
+	if body == "" {
+		return ""
+	}
+	return ReferenceText(skillDir)
 }

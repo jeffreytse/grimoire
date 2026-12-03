@@ -87,3 +87,43 @@ func TestInstallSkill_CopySkipsSymlinksOutsideSkill(t *testing.T) {
 		t.Error("symlink inside the skill should still be copied")
 	}
 }
+
+// A copy that fails partway leaves the previous install in place and no
+// staging folder behind, so the next install can still replace it.
+func TestInstallSkill_FailedCopyKeepsOldInstall(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can read unreadable files")
+	}
+	src := filepath.Join(t.TempDir(), "apply-x")
+	writeFile(t, filepath.Join(src, "SKILL.md"), "v1")
+	dest := t.TempDir()
+	if _, err := InstallSkill(src, dest, false); err != nil {
+		t.Fatal(err)
+	}
+	bad := filepath.Join(src, "references", "locked.md")
+	writeFile(t, bad, "x")
+	if err := os.Chmod(bad, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(bad, 0o644) })
+	writeFile(t, filepath.Join(src, "SKILL.md"), "v2")
+	if _, err := InstallSkill(src, dest, false); err == nil {
+		t.Fatal("want copy error for an unreadable file")
+	}
+	if b, _ := os.ReadFile(filepath.Join(dest, "apply-x", "SKILL.md")); string(b) != "v1" {
+		t.Errorf("old install lost after failed copy: SKILL.md = %q", b)
+	}
+	entries, _ := os.ReadDir(dest)
+	if len(entries) != 1 {
+		t.Errorf("staging folder left behind: %v", entries)
+	}
+	if err := os.Chmod(bad, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := InstallSkill(src, dest, false); err != nil {
+		t.Fatalf("retry after fixing the file: %v", err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dest, "apply-x", "SKILL.md")); string(b) != "v2" {
+		t.Errorf("retry did not install v2: %q", b)
+	}
+}

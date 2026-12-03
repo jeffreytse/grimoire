@@ -271,3 +271,29 @@ func TestGetSkillTool_FileWithNamesErrors(t *testing.T) {
 		t.Error("file with names should be rejected")
 	}
 }
+
+func TestLinkedReferences_IgnoresCodeFences(t *testing.T) {
+	content := "Step 1: load `references/real.md`.\n\n```\nskill/\n  references/example.md\n```\n\n~~~~markdown\nLoad `references/tilde.md`\n~~~~\n\nAfter: [x](references/after.md)\n"
+	got := linkedReferences(content)
+	for _, want := range []string{"real.md", "after.md"} {
+		if !got[want] {
+			t.Errorf("missing prose link %s in %v", want, got)
+		}
+	}
+	for _, not := range []string{"example.md", "tilde.md"} {
+		if got[not] {
+			t.Errorf("%s inside a code fence counted as a link", not)
+		}
+	}
+	// A fence of a different character does not close the block.
+	if l := linkedReferences("```\n~~~\nreferences/in.md\n```\nreferences/out.md\n"); l["in.md"] || !l["out.md"] {
+		t.Errorf("mismatched fence handling: %v", l)
+	}
+}
+
+func TestValidateReferences_FencedExampleNeedsNoFile(t *testing.T) {
+	p := writeRefSkill(t, "```\nreferences/python.md\n```\nLoad `references/go.md`.", map[string]string{"go.md": "# Go\n"})
+	if fails, _ := collectRefFindings(p); len(fails) != 0 {
+		t.Errorf("fenced example should not need a file, got %v", fails)
+	}
+}

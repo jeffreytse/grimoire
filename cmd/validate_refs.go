@@ -5,8 +5,9 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
+
+	"github.com/jeffreytse/grimoire/internal/skills"
 )
 
 // Reference files let a skill keep bulky lookup material (tables, checklists,
@@ -14,7 +15,7 @@ import (
 // SKILL.md stays the self-contained 50–300 line workflow; each file under
 // references/ is plain Markdown that SKILL.md links to.
 const (
-	referencesDir      = "references"
+	referencesDir      = skills.ReferencesDir
 	referenceMaxLines  = 300
 	referenceMaxFiles  = 10
 	referenceExtension = ".md"
@@ -29,37 +30,59 @@ var referenceLinkRe = regexp.MustCompile(`(?:^|[^A-Za-z0-9_./-]|\./)references/(
 // referenceStepsRe flags a reference file that carries its own workflow.
 var referenceStepsRe = regexp.MustCompile(`(?m)^##\s+(Steps|Core Pattern)\s*$`)
 
-// referencesDirPath returns the skill's references/ folder when it is a real
-// directory. A symlinked folder is refused: it could expose any directory on
-// disk through grimoire_get_skill or the check rubric.
-func referencesDirPath(skillDir string) (string, bool) {
-	p := filepath.Join(skillDir, referencesDir)
-	info, err := os.Lstat(p)
-	if err != nil || !info.IsDir() {
-		return p, false
-	}
-	return p, true
-}
+// referencesDirPath and listReferenceFiles share the skills package's rules
+// (real folder, regular .md files only) so validation, MCP, check, search and
+// install all see the same set of reference files.
+func referencesDirPath(skillDir string) (string, bool) { return skills.ReferencesDirPath(skillDir) }
 
-// listReferenceFiles returns the sorted names of the Markdown files directly
-// under a skill's references/ folder (nil when the folder is absent).
-func listReferenceFiles(skillDir string) []string {
-	dir, ok := referencesDirPath(skillDir)
-	if !ok {
-		return nil
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil
-	}
-	var names []string
-	for _, e := range entries {
-		if e.Type().IsRegular() && strings.HasSuffix(e.Name(), referenceExtension) {
-			names = append(names, e.Name())
+func listReferenceFiles(skillDir string) []string { return skills.ReferenceFiles(skillDir) }
+
+// stripFencedBlocks drops fenced code blocks (``` or ~~~, closed by the same
+// fence of at least the opening length), whose contents are examples, not
+// links. An unclosed fence runs to the end, as in CommonMark.
+func stripFencedBlocks(content string) string {
+	var b strings.Builder
+	fence := ""
+	for _, line := range strings.SplitAfter(content, "\n") {
+		t := strings.TrimLeft(line, " \t")
+		if fence == "" {
+			if f := fenceMarker(t); f != "" {
+				fence = f
+				continue
+			}
+			b.WriteString(line)
+			continue
+		}
+		if f := fenceMarker(t); f != "" && f[0] == fence[0] && len(f) >= len(fence) && strings.TrimSpace(t[len(f):]) == "" {
+			fence = ""
 		}
 	}
-	sort.Strings(names)
-	return names
+	return b.String()
+}
+
+// fenceMarker returns the run of 3+ backticks or tildes opening line, or "".
+func fenceMarker(line string) string {
+	for _, c := range []byte{'`', '~'} {
+		n := 0
+		for n < len(line) && line[n] == c {
+			n++
+		}
+		if n >= 3 {
+			return line[:n]
+		}
+	}
+	return ""
+}
+
+// linkedReferences returns the reference file names SKILL.md links to,
+// ignoring mentions inside fenced code blocks (example trees and snippets).
+func linkedReferences(content string) map[string]bool {
+	linked := map[string]bool{}
+	prose := stripFencedBlocks(content)
+	for _, m := range referenceLinkRe.FindAllStringSubmatch(prose, -1) {
+		linked[m[1]] = true
+	}
+	return linked
 }
 
 // validateReferences checks a skill's references/ folder against the
@@ -70,10 +93,7 @@ func validateReferences(skillMDPath, content string, fail, warn func(string)) {
 	skillDir := filepath.Dir(skillMDPath)
 	refDir := filepath.Join(skillDir, referencesDir)
 
-	linked := map[string]bool{}
-	for _, m := range referenceLinkRe.FindAllStringSubmatch(content, -1) {
-		linked[m[1]] = true
-	}
+	linked := linkedReferences(content)
 
 	if info, lErr := os.Lstat(refDir); lErr == nil && info.Mode()&os.ModeSymlink != 0 {
 		fail(fmt.Sprintf("references: %s/ must be a real folder, not a symlink", referencesDir))

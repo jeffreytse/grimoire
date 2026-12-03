@@ -120,6 +120,7 @@ func walkSkills(root string, withBody bool) ([]Skill, error) {
 				Dependencies:      meta.Dependencies,
 				Criteria:          meta.Criteria,
 				Body:              body,
+				RefText:           refTextFor(body, p),
 				Source:            meta.Source,
 				Emerging:          meta.Emerging,
 				Stable:            meta.Stable,
